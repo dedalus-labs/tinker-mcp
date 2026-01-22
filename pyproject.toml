@@ -1,0 +1,257 @@
+[build-system]
+requires = ["uv_build>=0.8.22,<0.9.0"]
+build-backend = "uv_build"
+
+[project]
+name = "tinker-mcp"
+version = "1.0.0"
+description = "MCP server for Tinker LLM fine-tuning API"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Windsor Nguyen", email = "oss@dedaluslabs.ai" }]
+maintainers = [{ name = "Dedalus Labs", email = "oss@dedaluslabs.ai" }]
+keywords = ["ai", "mcp", "agents", "dedalus", "tinker", "llm", "fine-tuning", "training"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
+
+dependencies = [
+    "dedalus-mcp>=0.6.0",
+    "pydantic>=2.12.5",
+    "python-dotenv>=1.2.1",
+    "tinker",
+    "numpy<2.0",
+    "transformers>=4.40.0",
+    "uvloop>=0.22.1; platform_system != 'Windows'",
+]
+
+[project.scripts]
+tinker-mcp = "tinker_mcp.main:run"
+
+# TODO(gpu): Enable `gpu` extra once Dedalus MCP servers support GPU instances.
+# Currently servers run on CPU-only Lambda. The custom loss workflow requires local
+# PyTorch execution, so `uv sync --extra gpu` will be needed for that feature.
+# Alternative: MCP-to-MCP delegation - offload gradient computation to a Modal GPU
+# MCP server. Main server stays lightweight, GPU compute scales to zero.
+[project.optional-dependencies]
+cpu = ["torch>=2.10.0"]
+gpu = ["torch>=2.10.0"]
+
+[project.urls]
+Homepage = "https://github.com/dedalus-labs/tinker-mcp"
+Repository = "https://github.com/dedalus-labs/tinker-mcp"
+Issues = "https://github.com/dedalus-labs/tinker-mcp/issues"
+Documentation = "https://tinker-docs.thinkingmachines.ai/"
+
+[dependency-groups]
+runtime = [
+    "dedalus-mcp>=0.6.0",
+    "pydantic>=2.12.5",
+    "python-dotenv>=1.2.1",
+    "tinker",
+    "numpy<2.0",
+    "transformers>=4.40.0",
+    "uvloop>=0.22.1; platform_system != 'Windows'",
+]
+test = [
+    "anyio>=4.11.0",
+    "pyleak>=0.1.0",
+    "pytest>=8.4.2",
+    "pytest-asyncio>=1.2.0",
+    "pytest-cov>=7.0.0",
+    "pytest-mock>=3.14.0",
+]
+lint = [
+    "ruff>=0.14.13",
+    "prek>=0.2.0",
+    "ty>=0.0.12",
+    "vulture>=2.14",
+]
+dev = [
+    { include-group = "runtime" },
+    { include-group = "test" },
+    { include-group = "lint" },
+]
+
+[tool.uv]
+preview = true
+package = true
+default-groups = ["dev"]
+cache-dir = ".cache/uv"
+compile-bytecode = true
+link-mode = "hardlink"
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+concurrent-downloads = 50
+concurrent-builds = 4
+concurrent-installs = 4
+# Prevent accidental install of both cpu and gpu extras
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
+# PyTorch index routing: cpu extra → CPU wheels, gpu extra → CUDA 12.8 wheels
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu128", extra = "gpu", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.build-backend]
+source-exclude = [
+    "dist/**",
+    "**/__pycache__/**",
+    "**/build/**",
+    "**/.pytest_cache/**",
+]
+
+# --- Ruff ---
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["build/", "dist/", ".venv/", "__pycache__/"]
+
+[tool.ruff.format]
+docstring-code-format = true
+docstring-code-line-length = 88
+skip-magic-trailing-comma = true
+quote-style = "double"
+indent-style = "space"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+    "N",    # pep8-naming
+    "ANN",  # flake8-annotations
+    "S",    # bandit security
+    "PERF", # perflint
+    "ARG",  # flake8-unused-arguments
+    "PT",   # flake8-pytest-style
+]
+ignore = [
+    "COM812",  # conflicts with formatter
+    "ISC001",  # conflicts with formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/tinker_mcp/main.py" = ["E402"]            # load_dotenv before imports
+"src/tinker_mcp/client.py" = ["E402"]          # load_dotenv before imports
+"src/tinker_mcp/tinker_client.py" = ["ANN401"] # SDK wrapper returns dynamic types
+"src/tinker_mcp/tools/_common.py" = ["ANN401"] # Request helper needs dynamic types
+"tests/**/*.py" = ["S101", "ARG", "ANN401"]    # assert, unused args, dynamic types OK in tests
+
+[tool.ruff.lint.isort]
+known-first-party = ["tinker_mcp"]
+force-single-line = false
+force-sort-within-sections = true
+split-on-trailing-comma = false
+lines-after-imports = 2
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true
+ignore-fully-untyped = true
+
+# --- Ty (type checker) ---
+
+[tool.ty.rules]
+invalid-assignment = "error"
+invalid-return-type = "error"
+invalid-argument-type = "error"
+missing-argument = "error"
+too-many-positional-arguments = "error"
+unresolved-reference = "error"
+invalid-base = "error"
+conflicting-metaclass = "error"
+subclass-of-final-class = "error"
+undefined-reveal = "warn"
+division-by-zero = "ignore"
+unused-ignore-comment = "ignore"
+
+[tool.ty.environment]
+root = ["src/tinker_mcp"]
+python-platform = "darwin"
+python-version = "3.12"
+
+[tool.ty.terminal]
+output-format = "concise"
+error-on-warning = false
+
+[tool.ty.src]
+include = ["**/*.py", "**/*.pyi"]
+exclude = [
+    "build/**",
+    "dist/**",
+    ".venv/**",
+    "__pycache__/**",
+    ".pytest_cache/**",
+    "src/tinker_mcp/client.py", # Example file, requires dedalus_labs SDK
+    "tests/**",                 # Test files use mocking patterns that confuse ty
+]
+respect-ignore-files = true
+
+# --- Pytest ---
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--tb=short",
+    "-v",
+    "--color=yes",
+]
+markers = [
+    "integration: marks tests as integration tests (require TINKER_API_KEY)",
+    "slow: marks tests as slow",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    "ignore::UserWarning",
+]
+
+# --- Coverage ---
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["tests/*", "*/tests/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@abstractmethod",
+]
