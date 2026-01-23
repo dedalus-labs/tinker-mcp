@@ -3,10 +3,12 @@
 
 """State management tools (save/load weights and checkpoints)."""
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
 
-from ._common import TinkerResult, _call, _client
+from tinker_mcp.tinker_types import LoadWeightsRequest, SaveWeightsRequest
+
+from ._common import TinkerResult, _req
 
 
 @tool(
@@ -25,7 +27,8 @@ async def save_training_state(training_run_id: str, name: str) -> TinkerResult:
         TinkerResult with path and checkpoint_id
 
     """
-    return await _call(_client().save_state, training_run_id=training_run_id, name=name)
+    request = SaveWeightsRequest(model_id=training_run_id, path=name)
+    return await _req(HttpMethod.POST, "/api/v1/save_weights", body=request.model_dump())
 
 
 @tool(
@@ -44,7 +47,8 @@ async def save_weights_for_sampling(training_run_id: str, name: str) -> TinkerRe
         TinkerResult with path to sampler weights
 
     """
-    return await _call(_client().save_weights_for_sampler, training_run_id=training_run_id, name=name)
+    request = SaveWeightsRequest(model_id=training_run_id, path=name)
+    return await _req(HttpMethod.POST, "/api/v1/save_weights_for_sampler", body=request.model_dump())
 
 
 @tool(
@@ -65,7 +69,8 @@ async def load_training_state(training_run_id: str, tinker_path: str) -> TinkerR
         TinkerResult with success status
 
     """
-    return await _call(_client().load_state, training_run_id=training_run_id, tinker_path=tinker_path)
+    request = LoadWeightsRequest(model_id=training_run_id, path=tinker_path, load_optimizer=False)
+    return await _req(HttpMethod.POST, "/api/v1/load_weights", body=request.model_dump())
 
 
 @tool(
@@ -84,7 +89,8 @@ async def load_training_state_with_optimizer(training_run_id: str, tinker_path: 
         TinkerResult with success status
 
     """
-    return await _call(_client().load_state_with_optimizer, training_run_id=training_run_id, tinker_path=tinker_path)
+    request = LoadWeightsRequest(model_id=training_run_id, path=tinker_path, load_optimizer=True)
+    return await _req(HttpMethod.POST, "/api/v1/load_weights", body=request.model_dump())
 
 
 state_tools = [save_training_state, save_weights_for_sampling, load_training_state, load_training_state_with_optimizer]

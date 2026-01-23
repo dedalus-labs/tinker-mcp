@@ -5,12 +5,20 @@
 
 from typing import Any
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
 
-from tinker_mcp.tinker_types import AdamParams, TrainingCreatedResult, TrainingLoadedResult, TrainingResumedResult
+from tinker_mcp.tinker_types import (
+    AdamParams,
+    CreateModelRequest,
+    ForwardBackwardCustomRequest,
+    ForwardBackwardRequest,
+    LoraConfig,
+    ModelIdRequest,
+    OptimStepRequest,
+)
 
-from ._common import TinkerError, TinkerResult, _call, _client
+from ._common import TinkerResult, _req
 
 
 # --- Session management ---
@@ -45,23 +53,19 @@ async def create_lora_training(
         TinkerResult with training_run_id
 
     """
-    try:
-        client = _client()
-        training_run_id = await client.create_lora_training_client(
-            base_model=base_model,
-            rank=rank,
-            seed=seed,
-            train_mlp=train_mlp,
-            train_attn=train_attn,
-            train_unembed=train_unembed,
-            user_metadata=user_metadata,
-        )
-        return TinkerResult(
-            success=True,
-            data=TrainingCreatedResult(training_run_id=training_run_id, base_model=base_model, lora_rank=rank),
-        )
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    lora_config = LoraConfig(
+        rank=rank,
+        seed=seed,
+        train_mlp=train_mlp,
+        train_attn=train_attn,
+        train_unembed=train_unembed,
+    )
+    request = CreateModelRequest(
+        base_model=base_model,
+        lora_config=lora_config,
+        user_metadata=user_metadata,
+    )
+    return await _req(HttpMethod.POST, "/api/v1/create_model", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -84,16 +88,12 @@ async def create_training_from_checkpoint(
         TinkerResult with training_run_id
 
     """
-    try:
-        client = _client()
-        training_run_id = await client.create_training_client_from_state(
-            tinker_path=tinker_path, user_metadata=user_metadata
-        )
-        return TinkerResult(
-            success=True, data=TrainingLoadedResult(training_run_id=training_run_id, loaded_from=tinker_path)
-        )
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = CreateModelRequest(
+        model_path=tinker_path,
+        load_optimizer=False,
+        user_metadata=user_metadata,
+    )
+    return await _req(HttpMethod.POST, "/api/v1/create_model", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -116,19 +116,12 @@ async def create_training_from_checkpoint_with_optimizer(
         TinkerResult with training_run_id
 
     """
-    try:
-        client = _client()
-        training_run_id = await client.create_training_client_from_state_with_optimizer(
-            tinker_path=tinker_path, user_metadata=user_metadata
-        )
-        return TinkerResult(
-            success=True,
-            data=TrainingResumedResult(
-                training_run_id=training_run_id, loaded_from=tinker_path, optimizer_restored=True
-            ),
-        )
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = CreateModelRequest(
+        model_path=tinker_path,
+        load_optimizer=True,
+        user_metadata=user_metadata,
+    )
+    return await _req(HttpMethod.POST, "/api/v1/create_model", body=request.model_dump(exclude_none=True))
 
 
 # --- Training operations ---
@@ -156,9 +149,13 @@ async def training_forward(
         TinkerResult with loss_sum and metrics
 
     """
-    return await _call(
-        _client().forward, training_run_id=training_run_id, data=data, loss_fn=loss_fn, loss_config=loss_config
+    request = ForwardBackwardRequest(
+        model_id=training_run_id,
+        data=data,
+        loss_fn=loss_fn,
+        loss_config=loss_config,
     )
+    return await _req(HttpMethod.POST, "/api/v1/forward", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -183,9 +180,13 @@ async def training_forward_backward(
         TinkerResult with loss_sum, logprobs, and metrics
 
     """
-    return await _call(
-        _client().forward_backward, training_run_id=training_run_id, data=data, loss_fn=loss_fn, loss_config=loss_config
+    request = ForwardBackwardRequest(
+        model_id=training_run_id,
+        data=data,
+        loss_fn=loss_fn,
+        loss_config=loss_config,
     )
+    return await _req(HttpMethod.POST, "/api/v1/forward_backward", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -222,9 +223,12 @@ async def training_forward_backward_custom(training_run_id: str, data: list[dict
         TinkerResult with loss_sum and custom metrics
 
     """
-    return await _call(
-        _client().forward_backward_custom, training_run_id=training_run_id, data=data, loss_fn_code=loss_fn_code
+    request = ForwardBackwardCustomRequest(
+        model_id=training_run_id,
+        data=data,
+        loss_fn_code=loss_fn_code,
     )
+    return await _req(HttpMethod.POST, "/api/v1/forward_backward_custom", body=request.model_dump())
 
 
 @tool(
@@ -258,7 +262,7 @@ async def training_optim_step(
         TinkerResult with optimization metrics
 
     """
-    params = AdamParams(
+    adam_params = AdamParams(
         learning_rate=learning_rate,
         beta1=beta1,
         beta2=beta2,
@@ -266,7 +270,8 @@ async def training_optim_step(
         weight_decay=weight_decay,
         grad_clip_norm=grad_clip_norm,
     )
-    return await _call(_client().optim_step, training_run_id=training_run_id, params=params)
+    request = OptimStepRequest(model_id=training_run_id, adam_params=adam_params)
+    return await _req(HttpMethod.POST, "/api/v1/optim_step", body=request.model_dump())
 
 
 @tool(
@@ -284,7 +289,8 @@ async def get_training_info(training_run_id: str) -> TinkerResult:
         TinkerResult with arch, model_name, tokenizer_id, lora_rank
 
     """
-    return await _call(_client().get_training_info, training_run_id)
+    request = ModelIdRequest(model_id=training_run_id)
+    return await _req(HttpMethod.POST, "/api/v1/get_info", body=request.model_dump())
 
 
 training_tools = [

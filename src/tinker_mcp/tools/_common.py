@@ -8,9 +8,9 @@ Defines the Tinker Connection and request helpers.
 Architecture:
 - Connection: Schema declaring what secrets are needed (server never sees values)
 - _req(): Uses ctx.dispatch() for DAuth - credentials decrypted only in secure enclave
-- _client(): SDK wrapper for local development/testing (won't work with DAuth)
 
-For deployment, tools use _req(). For local testing, use _client().
+All MCP tools use _req() for production. The SDK client (_client/_call) is kept
+for local smoke testing but is not used by deployed tools.
 """
 
 import dataclasses
@@ -48,7 +48,7 @@ class TinkerResult:
     error: str | None = None
 
 
-# --- Request helpers ---
+# --- Request helpers (production) ---
 
 
 async def _req(method: HttpMethod, path: str, body: Any = None) -> TinkerResult:
@@ -64,11 +64,14 @@ async def _req(method: HttpMethod, path: str, body: Any = None) -> TinkerResult:
     return TinkerResult(success=False, error=resp.error.message if resp.error else "Request failed")
 
 
-def _client() -> TinkerClient:
-    """Create SDK client for local development.
+# --- SDK helpers (local testing only) ---
 
-    NOTE: SDK client won't work with DAuth. Use _req() for deployment.
-    This is only for local testing where you set TINKER_API_KEY env var.
+
+def _client() -> TinkerClient:
+    """Create SDK client for local development/testing.
+
+    NOTE: SDK client won't work with DAuth. Not used by deployed tools.
+    Only for local testing where you set TINKER_API_KEY env var.
     """
     return TinkerClient()
 
@@ -76,8 +79,7 @@ def _client() -> TinkerClient:
 async def _call(method: Any, *args: Any, **kwargs: Any) -> TinkerResult:
     """Call a TinkerClient method and wrap result in TinkerResult.
 
-    NOTE: This uses the SDK client, not DAuth. For deployment, tools should
-    use _req() directly.
+    NOTE: For local testing only. Not used by deployed tools.
     """
     try:
         result = await method(*args, **kwargs)
@@ -90,4 +92,5 @@ async def _call(method: Any, *args: Any, **kwargs: Any) -> TinkerResult:
         return TinkerResult(success=False, error=str(e))
 
 
-__all__ = ["HttpMethod", "TinkerClient", "TinkerError", "TinkerResult", "_call", "_client", "_req", "tinker"]
+# Export production helpers for tools, SDK helpers for testing
+__all__ = ["HttpMethod", "TinkerResult", "_req", "tinker", "TinkerClient", "TinkerError", "_call", "_client"]

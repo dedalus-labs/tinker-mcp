@@ -3,12 +3,12 @@
 
 """Tokenization and data preparation tools."""
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
 
-from tinker_mcp.tinker_types import DetokenizeResult, TokenizeResult
+from tinker_mcp.tinker_types import DecodeRequest, PrepareRLExampleRequest, PrepareTrainingExampleRequest, TokenizeRequest
 
-from ._common import TinkerError, TinkerResult, _client
+from ._common import TinkerResult, _req
 
 
 @tool(
@@ -28,14 +28,8 @@ async def tokenize(training_run_id: str, text: str, add_special_tokens: bool = T
         TinkerResult with tokens list and num_tokens
 
     """
-    try:
-        client = _client()
-        tokens = await client.tokenize(
-            training_run_id=training_run_id, text=text, add_special_tokens=add_special_tokens
-        )
-        return TinkerResult(success=True, data=TokenizeResult(tokens=tokens, num_tokens=len(tokens)))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = TokenizeRequest(model_id=training_run_id, text=text, add_special_tokens=add_special_tokens)
+    return await _req(HttpMethod.POST, "/api/v1/tokenize", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -54,12 +48,8 @@ async def decode(training_run_id: str, tokens: list[int]) -> TinkerResult:
         TinkerResult with decoded text
 
     """
-    try:
-        client = _client()
-        text = await client.decode(training_run_id=training_run_id, tokens=tokens)
-        return TinkerResult(success=True, data=DetokenizeResult(text=text))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = DecodeRequest(model_id=training_run_id, tokens=tokens)
+    return await _req(HttpMethod.POST, "/api/v1/decode", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -79,14 +69,8 @@ async def prepare_training_example(training_run_id: str, prompt: str, completion
         TinkerResult with training example ready for forward_backward
 
     """
-    try:
-        client = _client()
-        example = await client.prepare_training_example(
-            training_run_id=training_run_id, prompt=prompt, completion=completion
-        )
-        return TinkerResult(success=True, data=example)
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = PrepareTrainingExampleRequest(model_id=training_run_id, prompt=prompt, completion=completion)
+    return await _req(HttpMethod.POST, "/api/v1/prepare_training_example", body=request.model_dump())
 
 
 @tool(
@@ -118,19 +102,15 @@ async def prepare_rl_example(
         TinkerResult with RL training example
 
     """
-    try:
-        client = _client()
-        example = await client.prepare_rl_example(
-            training_run_id=training_run_id,
-            prompt=prompt,
-            completion=completion,
-            reward=reward,
-            old_logprobs=old_logprobs,
-            baseline=baseline,
-        )
-        return TinkerResult(success=True, data=example)
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = PrepareRLExampleRequest(
+        model_id=training_run_id,
+        prompt=prompt,
+        completion=completion,
+        reward=reward,
+        old_logprobs=old_logprobs,
+        baseline=baseline,
+    )
+    return await _req(HttpMethod.POST, "/api/v1/prepare_rl_example", body=request.model_dump(exclude_none=True))
 
 
 tokenization_tools = [tokenize, decode, prepare_training_example, prepare_rl_example]

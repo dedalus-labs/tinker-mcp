@@ -15,7 +15,7 @@ export TINKER_API_KEY=your_key_here
 uv run tinker-mcp
 ```
 
-Then connect via any MCP-compatible client, or use **[Dedalus](https://dedaluslabs.ai)** to orchestrate it alongside other tools.
+Use the **[Dedalus MCP framework](https://docs.dedaluslabs.ai/dmcp)** to orchestrate it alongside other tools.
 
 ## DAuth (Dedalus Auth)
 
@@ -54,7 +54,7 @@ For custom runners or lower-level SDK usage, see [docs.dedaluslabs.ai](https://d
 ## Environment
 
 ```bash
-TINKER_API_KEY=...  # Required. Get one at thinkingmachines.ai
+TINKER_API_KEY=...  # Required. Get one at https://tinker-console.thinkingmachines.ai/keys.
 ```
 
 ## Tools

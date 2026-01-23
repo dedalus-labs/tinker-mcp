@@ -3,12 +3,11 @@
 
 """Checkpoint management tools."""
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
+from tinker.types import ParsedCheckpointTinkerPath
 
-from tinker_mcp.tinker_types import CheckpointActionResult
-
-from ._common import TinkerError, TinkerResult, _call, _client
+from ._common import TinkerResult, _req
 
 
 @tool(
@@ -26,7 +25,7 @@ async def list_checkpoints(training_run_id: str) -> TinkerResult:
         TinkerResult with checkpoints list
 
     """
-    return await _call(_client().list_checkpoints, training_run_id)
+    return await _req(HttpMethod.GET, f"/api/v1/training_runs/{training_run_id}/checkpoints")
 
 
 @tool(
@@ -45,7 +44,7 @@ async def list_user_checkpoints(limit: int = 100, offset: int = 0) -> TinkerResu
         TinkerResult with checkpoints list
 
     """
-    return await _call(_client().list_user_checkpoints, limit=limit, offset=offset)
+    return await _req(HttpMethod.GET, f"/api/v1/checkpoints?limit={limit}&offset={offset}")
 
 
 @tool(
@@ -64,7 +63,9 @@ async def get_checkpoint_download_url(training_run_id: str, checkpoint_id: str) 
         TinkerResult with url and expires_at
 
     """
-    return await _call(_client().get_checkpoint_archive_url, training_run_id, checkpoint_id)
+    return await _req(
+        HttpMethod.GET, f"/api/v1/training_runs/{training_run_id}/checkpoints/{checkpoint_id}/archive"
+    )
 
 
 @tool(
@@ -82,7 +83,9 @@ async def get_checkpoint_download_url_by_path(tinker_path: str) -> TinkerResult:
         TinkerResult with url and expires_at
 
     """
-    return await _call(_client().get_checkpoint_archive_url_from_tinker_path, tinker_path)
+    from urllib.parse import quote
+
+    return await _req(HttpMethod.GET, f"/api/v1/checkpoints/by_path/archive?path={quote(tinker_path)}")
 
 
 @tool(
@@ -102,7 +105,7 @@ async def get_weights_info(tinker_path: str) -> TinkerResult:
         TinkerResult with base_model, is_lora, lora_rank, train_* flags
 
     """
-    return await _call(_client().get_weights_info_by_tinker_path, tinker_path)
+    return await _req(HttpMethod.POST, "/api/v1/weights_info", body={"tinker_path": tinker_path})
 
 
 @tool(
@@ -121,12 +124,7 @@ async def delete_checkpoint(training_run_id: str, checkpoint_id: str) -> TinkerR
         TinkerResult with success status
 
     """
-    try:
-        client = _client()
-        await client.delete_checkpoint(training_run_id, checkpoint_id)
-        return TinkerResult(success=True, data=CheckpointActionResult(action="deleted", target=checkpoint_id))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    return await _req(HttpMethod.DELETE, f"/api/v1/training_runs/{training_run_id}/checkpoints/{checkpoint_id}")
 
 
 @tool(
@@ -144,12 +142,9 @@ async def delete_checkpoint_by_path(tinker_path: str) -> TinkerResult:
         TinkerResult with success status
 
     """
-    try:
-        client = _client()
-        await client.delete_checkpoint_from_tinker_path(tinker_path)
-        return TinkerResult(success=True, data=CheckpointActionResult(action="deleted", target=tinker_path))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    from urllib.parse import quote
+
+    return await _req(HttpMethod.DELETE, f"/api/v1/checkpoints/by_path?path={quote(tinker_path)}")
 
 
 @tool(
@@ -167,12 +162,11 @@ async def publish_checkpoint(tinker_path: str) -> TinkerResult:
         TinkerResult with success status
 
     """
-    try:
-        client = _client()
-        await client.publish_checkpoint(tinker_path)
-        return TinkerResult(success=True, data=CheckpointActionResult(action="published", target=tinker_path))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    parsed = ParsedCheckpointTinkerPath.from_tinker_path(tinker_path)
+    return await _req(
+        HttpMethod.POST,
+        f"/api/v1/training_runs/{parsed.training_run_id}/checkpoints/{parsed.checkpoint_id}/publish",
+    )
 
 
 @tool(
@@ -190,12 +184,11 @@ async def unpublish_checkpoint(tinker_path: str) -> TinkerResult:
         TinkerResult with success status
 
     """
-    try:
-        client = _client()
-        await client.unpublish_checkpoint(tinker_path)
-        return TinkerResult(success=True, data=CheckpointActionResult(action="unpublished", target=tinker_path))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    parsed = ParsedCheckpointTinkerPath.from_tinker_path(tinker_path)
+    return await _req(
+        HttpMethod.DELETE,
+        f"/api/v1/training_runs/{parsed.training_run_id}/checkpoints/{parsed.checkpoint_id}/publish",
+    )
 
 
 checkpoint_tools = [

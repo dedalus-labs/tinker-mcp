@@ -63,9 +63,9 @@ async def main() -> None:
     runner = DedalusRunner(client)
 
     result = await runner.run(
-        input="Get server capabilities to see which models are available for training.",
-        model="anthropic/claude-4.5-opus",
-        mcp_servers=["dedalus/tinker-mcp"],
+        input="Get server capabilities to see which tools you have.",
+        model="anthropic/claude-opus-4-5",
+        mcp_servers=["windsor/tinker-mcp"],
         credentials=[tinker_credentials],
     )
 

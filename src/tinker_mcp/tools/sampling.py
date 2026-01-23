@@ -3,18 +3,21 @@
 
 """Sampling and inference tools."""
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
 
 from tinker_mcp.tinker_types import (
-    DetokenizeResult,
-    SamplerCreatedResult,
-    SamplerFromTrainingResult,
+    ComputeLogprobsRequest,
+    CreateSamplingSessionRequest,
+    DecodeRequest,
+    ModelIdRequest,
+    ModelInput,
+    SampleRequest,
     SamplingParams,
-    TokenizeResult,
+    TokenizeRequest,
 )
 
-from ._common import TinkerError, TinkerResult, _call, _client
+from ._common import TinkerResult, _req
 
 
 @tool(
@@ -33,15 +36,8 @@ async def create_sampling_client(model_path: str | None = None, base_model: str 
         TinkerResult with sampler_id
 
     """
-    try:
-        client = _client()
-        sampler_id = await client.create_sampling_client(model_path=model_path, base_model=base_model)
-        return TinkerResult(
-            success=True,
-            data=SamplerCreatedResult(sampler_id=sampler_id, model_path=model_path or "", base_model=base_model or ""),
-        )
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = CreateSamplingSessionRequest(model_path=model_path, base_model=base_model)
+    return await _req(HttpMethod.POST, "/api/v1/create_sampling_session", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -81,18 +77,23 @@ async def sample_text(
         TinkerResult with sequences and optional prompt_logprobs/topk_prompt_logprobs
 
     """
-    params = SamplingParams(
-        max_tokens=max_tokens, temperature=temperature, top_p=top_p, top_k=top_k, seed=seed, stop=stop or []
+    sampling_params = SamplingParams(
+        max_tokens=max_tokens,
+        temperature=temperature,
+        top_p=top_p,
+        top_k=top_k,
+        seed=seed,
+        stop=stop or [],
     )
-    return await _call(
-        _client().sample,
-        sampler_id=sampler_id,
-        prompt_tokens=prompt_tokens,
+    request = SampleRequest(
+        sampling_session_id=sampler_id,
+        prompt=ModelInput.from_ints(prompt_tokens),
         num_samples=num_samples,
-        sampling_params=params,
+        sampling_params=sampling_params,
         include_prompt_logprobs=include_prompt_logprobs,
         topk_prompt_logprobs=topk_prompt_logprobs,
     )
+    return await _req(HttpMethod.POST, "/api/v1/asample", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -111,7 +112,11 @@ async def compute_logprobs(sampler_id: str, prompt_tokens: list[int]) -> TinkerR
         TinkerResult with logprobs list
 
     """
-    return await _call(_client().compute_logprobs, sampler_id=sampler_id, prompt_tokens=prompt_tokens)
+    request = ComputeLogprobsRequest(
+        sampling_session_id=sampler_id,
+        prompt=ModelInput.from_ints(prompt_tokens),
+    )
+    return await _req(HttpMethod.POST, "/api/v1/compute_logprobs", body=request.model_dump())
 
 
 @tool(
@@ -132,14 +137,8 @@ async def save_and_create_sampler(training_run_id: str) -> TinkerResult:
         TinkerResult with sampler_id
 
     """
-    try:
-        client = _client()
-        sampler_id = await client.save_and_create_sampler(training_run_id)
-        return TinkerResult(
-            success=True, data=SamplerFromTrainingResult(sampler_id=sampler_id, training_run_id=training_run_id)
-        )
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = ModelIdRequest(model_id=training_run_id)
+    return await _req(HttpMethod.POST, "/api/v1/save_and_create_sampler", body=request.model_dump())
 
 
 @tool(
@@ -161,12 +160,12 @@ async def sampler_tokenize(sampler_id: str, text: str, add_special_tokens: bool 
         TinkerResult with tokens list and num_tokens
 
     """
-    try:
-        client = _client()
-        tokens = await client.sampler_tokenize(sampler_id=sampler_id, text=text, add_special_tokens=add_special_tokens)
-        return TinkerResult(success=True, data=TokenizeResult(tokens=tokens, num_tokens=len(tokens)))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = TokenizeRequest(
+        sampling_session_id=sampler_id,
+        text=text,
+        add_special_tokens=add_special_tokens,
+    )
+    return await _req(HttpMethod.POST, "/api/v1/tokenize", body=request.model_dump(exclude_none=True))
 
 
 @tool(
@@ -187,12 +186,8 @@ async def sampler_decode(sampler_id: str, tokens: list[int]) -> TinkerResult:
         TinkerResult with decoded text
 
     """
-    try:
-        client = _client()
-        text = await client.sampler_decode(sampler_id=sampler_id, tokens=tokens)
-        return TinkerResult(success=True, data=DetokenizeResult(text=text))
-    except TinkerError as e:
-        return TinkerResult(success=False, error=str(e))
+    request = DecodeRequest(sampling_session_id=sampler_id, tokens=tokens)
+    return await _req(HttpMethod.POST, "/api/v1/decode", body=request.model_dump(exclude_none=True))
 
 
 sampling_tools = [

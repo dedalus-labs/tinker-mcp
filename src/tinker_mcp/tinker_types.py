@@ -1,10 +1,9 @@
 # Copyright (c) 2026 Dedalus Labs, Inc. and its contributors
 # SPDX-License-Identifier: MIT
 
-"""Pydantic models for Tinker API responses.
+"""Pydantic models for Tinker MCP.
 
-These models define the data structures returned by the Tinker API
-for training, sampling, and checkpoint management operations.
+Re-exports SDK types for parameters, defines HTTP request bodies for DAuth dispatch.
 """
 
 from __future__ import annotations
@@ -13,6 +12,12 @@ from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+# Re-export SDK parameter types (don't duplicate)
+from tinker.types import AdamParams as AdamParams
+from tinker.types import LoraConfig as LoraConfig
+from tinker.types import ModelInput as ModelInput
+from tinker.types import SamplingParams as SamplingParams
 
 
 # --- Enums ---
@@ -35,39 +40,7 @@ class CheckpointType(str, Enum):
     SAMPLER = "sampler"
 
 
-# --- Parameters ---
-
-
-class AdamParams(BaseModel):
-    """Adam optimizer parameters for optim_step."""
-
-    learning_rate: float = Field(default=1e-4, description="Learning rate for optimization step", ge=0.0, le=1.0)
-    beta1: float = Field(default=0.9, description="Exponential decay rate for first moment", ge=0.0, le=1.0)
-    beta2: float = Field(default=0.999, description="Exponential decay rate for second moment", ge=0.0, le=1.0)
-    eps: float = Field(default=1e-8, description="Small constant for numerical stability", gt=0.0)
-    weight_decay: float = Field(default=0.0, description="L2 regularization coefficient", ge=0.0)
-    grad_clip_norm: float = Field(default=0.0, description="Gradient clip norm (0.0 means no clipping)", ge=0.0)
-
-
-class SamplingParams(BaseModel):
-    """Parameters controlling text generation."""
-
-    max_tokens: int = Field(default=256, description="Maximum number of tokens to generate", ge=1, le=8192)
-    temperature: float = Field(default=1.0, description="Sampling temperature (higher = more random)", ge=0.0, le=2.0)
-    top_p: float = Field(default=1.0, description="Nucleus sampling probability threshold", ge=0.0, le=1.0)
-    top_k: int = Field(default=0, description="Top-k sampling (0 = disabled)", ge=0)
-    seed: int | None = Field(default=None, description="Random seed for reproducibility")
-    stop: list[str] = Field(default_factory=list, description="Stop sequences to end generation")
-
-
-class LoraConfig(BaseModel):
-    """Low-rank adaptation configuration."""
-
-    rank: int = Field(default=32, description="LoRA rank (adaptation matrix size)", ge=1, le=256)
-    seed: int | None = Field(default=None, description="Random seed for LoRA initialization")
-    train_mlp: bool = Field(default=True, description="Apply LoRA to MLP layers")
-    train_attn: bool = Field(default=True, description="Apply LoRA to attention layers")
-    train_unembed: bool = Field(default=False, description="Apply LoRA to unembedding layer")
+# --- Loss Config Types ---
 
 
 class PPOConfig(BaseModel):
@@ -88,6 +61,130 @@ class DROConfig(BaseModel):
     """Configuration for DRO loss function."""
 
     beta: float = Field(default=0.1, description="Beta parameter for quadratic penalty", gt=0.0)
+
+
+# --- HTTP Request Body Models ---
+# Simplified bodies for DAuth dispatch (no SDK session fields like seq_id, type)
+
+
+class CreateModelRequest(BaseModel):
+    """Request body for creating a new model/training session."""
+
+    base_model: str | None = Field(default=None, description="Base model identifier")
+    model_path: str | None = Field(default=None, description="Path to checkpoint to load from")
+    load_optimizer: bool = Field(default=False, description="Whether to load optimizer state")
+    lora_config: LoraConfig | None = Field(default=None, description="LoRA configuration")
+    user_metadata: dict[str, Any] | None = Field(default=None, description="User-provided metadata")
+
+
+class ForwardBackwardRequest(BaseModel):
+    """Request body for forward/forward-backward pass (same fields)."""
+
+    model_id: str = Field(description="Training session ID")
+    data: list[dict[str, Any]] = Field(description="Training examples")
+    loss_fn: str = Field(default="cross_entropy", description="Loss function name")
+    loss_config: dict[str, Any] | None = Field(default=None, description="Loss-specific configuration")
+
+
+# Alias for clarity in forward-only case
+ForwardRequest = ForwardBackwardRequest
+
+
+class ForwardBackwardCustomRequest(BaseModel):
+    """Request body for custom loss forward-backward pass."""
+
+    model_id: str = Field(description="Training session ID")
+    data: list[dict[str, Any]] = Field(description="Training examples")
+    loss_fn_code: str = Field(description="Python code defining loss_fn function")
+
+
+class OptimStepRequest(BaseModel):
+    """Request body for optimization step."""
+
+    model_id: str = Field(description="Training session ID")
+    adam_params: AdamParams = Field(default_factory=AdamParams, description="Adam optimizer parameters")
+
+
+class ModelIdRequest(BaseModel):
+    """Request body with just model_id (get_info, save_and_create_sampler)."""
+
+    model_id: str = Field(description="Training session ID")
+
+
+class SaveWeightsRequest(BaseModel):
+    """Request body for saving weights (both full and sampler-optimized)."""
+
+    model_id: str = Field(description="Training session ID")
+    path: str = Field(description="Checkpoint name/path")
+
+
+class LoadWeightsRequest(BaseModel):
+    """Request body for loading weights."""
+
+    model_id: str = Field(description="Training session ID")
+    path: str = Field(description="Tinker path to load from")
+    load_optimizer: bool = Field(default=False, description="Whether to load optimizer state")
+
+
+class CreateSamplingSessionRequest(BaseModel):
+    """Request body for creating a sampling session."""
+
+    model_path: str | None = Field(default=None, description="Path to sampler weights")
+    base_model: str | None = Field(default=None, description="Base model identifier")
+
+
+class SampleRequest(BaseModel):
+    """Request body for text generation."""
+
+    sampling_session_id: str = Field(description="Sampler session ID")
+    prompt: ModelInput = Field(description="Input prompt tokens")
+    num_samples: int = Field(default=1, description="Number of sequences to generate")
+    sampling_params: SamplingParams = Field(default_factory=SamplingParams, description="Sampling parameters")
+    include_prompt_logprobs: bool = Field(default=False, description="Include prompt logprobs")
+    topk_prompt_logprobs: int = Field(default=0, description="Top-k prompt logprobs")
+
+
+class ComputeLogprobsRequest(BaseModel):
+    """Request body for computing logprobs."""
+
+    sampling_session_id: str = Field(description="Sampler session ID")
+    prompt: ModelInput = Field(description="Input tokens")
+
+
+class TokenizeRequest(BaseModel):
+    """Request body for tokenization."""
+
+    model_id: str | None = Field(default=None, description="Training session ID")
+    sampling_session_id: str | None = Field(default=None, description="Sampler session ID")
+    text: str = Field(description="Text to tokenize")
+    add_special_tokens: bool = Field(default=True, description="Add BOS/EOS tokens")
+
+
+class DecodeRequest(BaseModel):
+    """Request body for decoding tokens."""
+
+    model_id: str | None = Field(default=None, description="Training session ID")
+    sampling_session_id: str | None = Field(default=None, description="Sampler session ID")
+    tokens: list[int] = Field(description="Token IDs to decode")
+
+
+class PrepareTrainingExampleRequest(BaseModel):
+    """Request body for preparing a training example."""
+
+    model_id: str = Field(description="Training session ID")
+    prompt: str = Field(description="Input text")
+    completion: str = Field(description="Target completion")
+
+
+class PrepareRLExampleRequest(BaseModel):
+    """Request body for preparing an RL training example."""
+
+    model_id: str = Field(description="Training session ID")
+    prompt: str = Field(description="Input prompt")
+    completion: str = Field(description="Generated completion")
+    reward: float = Field(description="Reward score")
+    old_logprobs: list[float] | None = Field(default=None, description="Old policy logprobs")
+    baseline: float = Field(default=0.0, description="Baseline for advantage")
 
 
 # --- Response Models ---

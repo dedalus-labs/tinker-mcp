@@ -3,10 +3,10 @@
 
 """Session and training run management tools."""
 
-from dedalus_mcp import tool
+from dedalus_mcp import HttpMethod, tool
 from dedalus_mcp.types import ToolAnnotations
 
-from ._common import TinkerResult, _call, _client
+from ._common import TinkerResult, _req
 
 
 @tool(
@@ -25,7 +25,7 @@ async def list_training_runs(limit: int = 20, offset: int = 0) -> TinkerResult:
         TinkerResult with training_runs and total
 
     """
-    return await _call(_client().list_training_runs, limit=limit, offset=offset)
+    return await _req(HttpMethod.GET, f"/api/v1/training_runs?limit={limit}&offset={offset}")
 
 
 @tool(
@@ -43,7 +43,7 @@ async def get_training_run(training_run_id: str) -> TinkerResult:
         TinkerResult with training run info
 
     """
-    return await _call(_client().get_training_run, training_run_id)
+    return await _req(HttpMethod.GET, f"/api/v1/training_runs/{training_run_id}")
 
 
 @tool(
@@ -61,7 +61,9 @@ async def get_training_run_by_path(tinker_path: str) -> TinkerResult:
         TinkerResult with training run info
 
     """
-    return await _call(_client().get_training_run_by_tinker_path, tinker_path)
+    from urllib.parse import quote
+
+    return await _req(HttpMethod.GET, f"/api/v1/training_runs/by_path?path={quote(tinker_path)}")
 
 
 @tool(
@@ -80,7 +82,7 @@ async def list_sessions(limit: int = 20, offset: int = 0) -> TinkerResult:
         TinkerResult with sessions list
 
     """
-    return await _call(_client().list_sessions, limit=limit, offset=offset)
+    return await _req(HttpMethod.GET, f"/api/v1/sessions?limit={limit}&offset={offset}")
 
 
 @tool(description="Get session details", tags=["session", "read"], annotations=ToolAnnotations(readOnlyHint=True))
@@ -94,7 +96,7 @@ async def get_session(session_id: str) -> TinkerResult:
         TinkerResult with session info
 
     """
-    return await _call(_client().get_session, session_id)
+    return await _req(HttpMethod.GET, f"/api/v1/sessions/{session_id}")
 
 
 @tool(
@@ -110,7 +112,7 @@ async def get_sampler(sampler_id: str) -> TinkerResult:
         TinkerResult with sampler info
 
     """
-    return await _call(_client().get_sampler, sampler_id)
+    return await _req(HttpMethod.GET, f"/api/v1/samplers/{sampler_id}")
 
 
 session_tools = [
